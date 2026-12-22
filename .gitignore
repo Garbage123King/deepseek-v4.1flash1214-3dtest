@@ -1,0 +1,16 @@
+# dependencies & local build caches
+node_modules/
+.vite/
+*.tsbuildinfo
+*.log
+
+# OS noise
+.DS_Store
+Thumbs.db
+
+# raw Playwright output (curated screenshots live in docs/screenshots)
+shots/
+
+# local tooling / share artefacts
+.screenshots/
+.trae-html-share-packages/

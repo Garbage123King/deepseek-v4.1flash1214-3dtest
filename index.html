@@ -1,0 +1,708 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <meta name="theme-color" content="#07100d" />
+    <meta name="description" content="Verdant Echo — 基于 Three.js WebGPU 与 TSL 的电影级实时森林河流场景。" />
+    <title>Verdant Echo · 雾杉河谷</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230b1a15'/%3E%3Cpath d='M16 26V9M16 18c-5 0-8-3-8-8 5 0 8 2.5 8 8zm0-4.5c0-4.5 2.5-7 7-7.5.4 4.5-2 7-7 7.5z' fill='none' stroke='%23ecc084' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E" />
+    <style>
+      :root {
+        --ink: #f2ead8;
+        --ink-dim: rgba(236, 229, 211, 0.62);
+        --ink-faint: rgba(236, 229, 211, 0.38);
+        --amber: #ecc084;
+        --amber-hot: #ffd79a;
+        --teal: #78d7c4;
+        --glass: rgba(8, 17, 14, 0.54);
+        --glass-strong: rgba(7, 14, 12, 0.82);
+        --stroke: rgba(235, 226, 204, 0.14);
+        --font-ui: "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+        --font-display: "Palatino Linotype", "Book Antiqua", Palatino, Georgia, "Songti SC", "SimSun", serif;
+        --font-mono: "Cascadia Mono", "SFMono-Regular", Consolas, monospace;
+      }
+
+      * { box-sizing: border-box; }
+
+      html, body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #07100d;
+        color: var(--ink);
+        font-family: var(--font-ui);
+        -webkit-font-smoothing: antialiased;
+        text-rendering: optimizeLegibility;
+        user-select: none;
+      }
+
+      #app { position: fixed; inset: 0; }
+
+      #scene {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        display: block;
+        outline: none;
+        touch-action: none;
+        cursor: grab;
+      }
+      #scene:active { cursor: grabbing; }
+
+      /* ---------- cinematic frame ---------- */
+      .frame {
+        position: absolute;
+        inset: 18px;
+        pointer-events: none;
+        z-index: 4;
+        border: 1px solid rgba(240, 232, 214, 0.07);
+        transition: opacity 0.6s ease;
+      }
+      .frame::before, .frame::after {
+        content: "";
+        position: absolute;
+        width: 22px;
+        height: 22px;
+        border-color: rgba(236, 192, 132, 0.55);
+        border-style: solid;
+      }
+      .frame::before { top: -1px; left: -1px; border-width: 1px 0 0 1px; }
+      .frame::after { bottom: -1px; right: -1px; border-width: 0 1px 1px 0; }
+
+      /* ---------- top hud ---------- */
+      .hud { transition: opacity 0.6s ease, transform 0.6s ease; }
+
+      .topbar {
+        position: absolute;
+        top: 0; left: 0; right: 0;
+        z-index: 12;
+        padding: 34px 42px 40px;
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        pointer-events: none;
+        background: linear-gradient(to bottom, rgba(4, 10, 8, 0.58), rgba(4, 10, 8, 0.18) 55%, transparent);
+      }
+
+      .brand { display: flex; align-items: center; gap: 15px; }
+
+      .brand-mark {
+        width: 42px; height: 42px;
+        display: grid; place-items: center;
+        border: 1px solid rgba(236, 192, 132, 0.42);
+        border-radius: 50%;
+        background: radial-gradient(circle at 35% 30%, rgba(236, 192, 132, 0.2), rgba(8, 17, 14, 0.3) 70%);
+        box-shadow: 0 0 32px rgba(236, 192, 132, 0.12), inset 0 0 18px rgba(236, 192, 132, 0.08);
+      }
+      .brand-mark svg { width: 22px; height: 22px; }
+
+      .brand h1 {
+        margin: 0;
+        font-family: var(--font-display);
+        font-weight: 500;
+        font-size: clamp(18px, 1.75vw, 25px);
+        line-height: 1;
+        letter-spacing: 0.24em;
+        color: #f7f1e4;
+        text-shadow: 0 2px 22px rgba(0, 0, 0, 0.55);
+        white-space: nowrap;
+      }
+      .brand h1 em {
+        font-style: italic;
+        font-weight: 400;
+        letter-spacing: 0.12em;
+        color: var(--amber);
+      }
+      .brand-sub {
+        margin: 9px 0 0 1px;
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        font-size: 10.5px;
+        letter-spacing: 0.28em;
+        color: var(--ink-dim);
+        text-transform: uppercase;
+        white-space: nowrap;
+      }
+      .brand-sub .sep { width: 22px; height: 1px; background: rgba(236, 192, 132, 0.5); display: inline-block; }
+
+      .top-right { display: flex; flex-direction: column; align-items: flex-end; gap: 11px; pointer-events: none; }
+      .top-actions { display: flex; align-items: center; gap: 10px; pointer-events: auto; }
+
+      .status-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 9px;
+        height: 32px;
+        padding: 0 14px;
+        border-radius: 999px;
+        border: 1px solid var(--stroke);
+        background: var(--glass);
+        backdrop-filter: blur(14px) saturate(130%);
+        -webkit-backdrop-filter: blur(14px) saturate(130%);
+        font-family: var(--font-mono);
+        font-size: 9.5px;
+        letter-spacing: 0.16em;
+        color: rgba(242, 234, 216, 0.82);
+        white-space: nowrap;
+      }
+      .live-dot {
+        width: 6px; height: 6px; border-radius: 50%;
+        background: var(--teal);
+        box-shadow: 0 0 0 0 rgba(120, 215, 196, 0.6);
+        animation: pulse 2.4s infinite;
+      }
+      @keyframes pulse {
+        0% { box-shadow: 0 0 0 0 rgba(120, 215, 196, 0.55); }
+        70% { box-shadow: 0 0 0 7px rgba(120, 215, 196, 0); }
+        100% { box-shadow: 0 0 0 0 rgba(120, 215, 196, 0); }
+      }
+
+      .icon-btn {
+        height: 32px;
+        padding: 0 12px;
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        border-radius: 999px;
+        border: 1px solid var(--stroke);
+        background: var(--glass);
+        color: rgba(242, 234, 216, 0.82);
+        font-family: var(--font-mono);
+        font-size: 9.5px;
+        letter-spacing: 0.14em;
+        cursor: pointer;
+        backdrop-filter: blur(14px) saturate(130%);
+        -webkit-backdrop-filter: blur(14px) saturate(130%);
+        transition: border-color 0.25s, background 0.25s, color 0.25s;
+      }
+      .icon-btn:hover { border-color: rgba(236, 192, 132, 0.55); color: var(--amber-hot); background: rgba(14, 26, 21, 0.76); }
+      .icon-btn svg { width: 12px; height: 12px; opacity: 0.85; }
+
+      .perf {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 7px 12px;
+        border-radius: 8px;
+        border: 1px solid rgba(235, 226, 204, 0.08);
+        background: rgba(6, 13, 11, 0.38);
+        backdrop-filter: blur(10px);
+        -webkit-backdrop-filter: blur(10px);
+        font-family: var(--font-mono);
+        font-size: 9.5px;
+        letter-spacing: 0.08em;
+        color: var(--ink-faint);
+        white-space: nowrap;
+      }
+      .perf b { color: var(--ink-dim); font-weight: 500; }
+      .perf .bar { width: 1px; height: 9px; background: rgba(235, 226, 204, 0.16); }
+
+      /* ---------- tweakpane ---------- */
+      #gui-panel {
+        position: absolute;
+        top: 96px;
+        right: 28px;
+        width: 304px;
+        max-height: calc(100vh - 214px);
+        z-index: 20;
+        overflow-y: auto;
+        overflow-x: hidden;
+        padding: 1px;
+        border-radius: 14px;
+        scrollbar-width: thin;
+        scrollbar-color: rgba(236, 192, 132, 0.28) transparent;
+        transition: opacity 0.45s ease, transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+        filter: drop-shadow(0 22px 44px rgba(0, 0, 0, 0.42));
+      }
+      #gui-panel::-webkit-scrollbar { width: 5px; }
+      #gui-panel::-webkit-scrollbar-thumb { background: rgba(236, 192, 132, 0.26); border-radius: 4px; }
+      #gui-panel.hidden { opacity: 0; pointer-events: none; transform: translateX(22px); }
+
+      #gui-panel .tp-dfwv {
+        width: 100% !important;
+        --tp-base-background-color: rgba(8, 17, 14, 0.78);
+        --tp-base-shadow-color: transparent;
+        --tp-button-background-color: rgba(236, 192, 132, 0.14);
+        --tp-button-background-color-active: rgba(236, 192, 132, 0.34);
+        --tp-button-background-color-focus: rgba(236, 192, 132, 0.26);
+        --tp-button-background-color-hover: rgba(236, 192, 132, 0.22);
+        --tp-button-foreground-color: #f2ead8;
+        --tp-container-background-color: rgba(236, 229, 211, 0.045);
+        --tp-container-background-color-active: rgba(236, 192, 132, 0.16);
+        --tp-container-background-color-focus: rgba(236, 192, 132, 0.11);
+        --tp-container-background-color-hover: rgba(236, 229, 211, 0.085);
+        --tp-container-foreground-color: #ede6d6;
+        --tp-groove-foreground-color: rgba(236, 229, 211, 0.09);
+        --tp-input-background-color: rgba(3, 8, 7, 0.52);
+        --tp-input-background-color-active: rgba(236, 192, 132, 0.16);
+        --tp-input-background-color-focus: rgba(236, 192, 132, 0.12);
+        --tp-input-background-color-hover: rgba(3, 8, 7, 0.74);
+        --tp-input-foreground-color: #f4eddf;
+        --tp-label-foreground-color: rgba(236, 229, 211, 0.64);
+        --tp-monitor-background-color: rgba(3, 8, 7, 0.5);
+        --tp-monitor-foreground-color: rgba(236, 229, 211, 0.72);
+      }
+      #gui-panel .tp-rotv {
+        border-radius: 14px;
+        border: 1px solid rgba(235, 226, 204, 0.11);
+        backdrop-filter: blur(22px) saturate(128%);
+        -webkit-backdrop-filter: blur(22px) saturate(128%);
+        font-family: var(--font-ui) !important;
+        font-size: 11px !important;
+        overflow: hidden;
+      }
+      #gui-panel .tp-rotv_t {
+        font-family: var(--font-display) !important;
+        font-size: 13px !important;
+        line-height: 1.35 !important;
+        height: auto !important;
+        min-height: 0 !important;
+        letter-spacing: 0.2em !important;
+        text-transform: uppercase;
+        color: var(--amber) !important;
+        padding: 13px 16px 11px !important;
+        background: linear-gradient(120deg, rgba(236, 192, 132, 0.1), transparent 62%);
+      }
+      #gui-panel .tp-rotv_b { height: auto !important; min-height: 24px !important; overflow: visible !important; }
+      #gui-panel .tp-rotv_c { padding-top: 6px; }
+      #gui-panel .tp-fldv_t {
+        font-family: var(--font-mono) !important;
+        font-size: 10px !important;
+        letter-spacing: 0.14em !important;
+        text-transform: uppercase;
+        color: rgba(242, 234, 216, 0.8) !important;
+      }
+      #gui-panel .tp-lblv_l { letter-spacing: 0.04em; }
+      #gui-panel .tp-lblv_v { min-width: 96px; }
+      #gui-panel .tp-bndv { padding-top: 3px; padding-bottom: 3px; }
+      #gui-panel .tp-rotv_b { padding-left: 14px !important; padding-right: 14px !important; }
+
+      /* ---------- bottom dock ---------- */
+      .bottom {
+        position: absolute;
+        left: 0; right: 0; bottom: 0;
+        z-index: 12;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
+        padding: 54px 32px 28px;
+        pointer-events: none;
+        background: linear-gradient(to top, rgba(4, 10, 8, 0.62) 0%, rgba(4, 10, 8, 0.18) 55%, transparent 100%);
+      }
+
+      .dock {
+        pointer-events: auto;
+        display: flex;
+        align-items: center;
+        gap: 3px;
+        padding: 5px;
+        border-radius: 999px;
+        border: 1px solid var(--stroke);
+        background: var(--glass);
+        backdrop-filter: blur(20px) saturate(132%);
+        -webkit-backdrop-filter: blur(20px) saturate(132%);
+        box-shadow: 0 16px 42px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+      }
+      .preset-btn {
+        position: relative;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        height: 38px;
+        padding: 0 16px 0 13px;
+        border: 0;
+        border-radius: 999px;
+        background: transparent;
+        color: rgba(242, 234, 216, 0.72);
+        font-family: var(--font-ui);
+        font-size: 12px;
+        letter-spacing: 0.14em;
+        cursor: pointer;
+        transition: color 0.25s, background 0.35s, transform 0.25s;
+        white-space: nowrap;
+      }
+      .preset-btn .idx {
+        font-family: var(--font-mono);
+        font-size: 9px;
+        letter-spacing: 0.04em;
+        color: rgba(236, 192, 132, 0.7);
+        transition: color 0.25s;
+      }
+      .preset-btn:hover { color: #fff8e8; background: rgba(236, 229, 211, 0.08); }
+      .preset-btn:active { transform: scale(0.97); }
+      .preset-btn.active {
+        color: #16211b;
+        background: linear-gradient(135deg, #f4d3a2 0%, #e9b977 100%);
+        box-shadow: 0 6px 20px rgba(236, 192, 132, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+      }
+      .preset-btn.active .idx { color: rgba(22, 33, 27, 0.56); }
+      .preset-btn.active svg { opacity: 0.9; }
+      .preset-btn svg { width: 13px; height: 13px; opacity: 0.7; }
+      .dock-sep { width: 1px; height: 18px; background: rgba(235, 226, 204, 0.14); margin: 0 4px; }
+      .tour-btn { padding: 0 14px 0 12px; color: var(--amber); }
+      .tour-btn.playing { background: rgba(120, 215, 196, 0.16); color: var(--teal); }
+      .tour-btn .eq { display: inline-flex; align-items: flex-end; gap: 2px; height: 11px; }
+      .tour-btn .eq i { width: 2px; height: 4px; background: currentColor; border-radius: 1px; transition: height 0.2s; }
+      .tour-btn.playing .eq i { animation: eq 0.8s ease-in-out infinite alternate; }
+      .tour-btn.playing .eq i:nth-child(2) { animation-delay: -0.25s; }
+      .tour-btn.playing .eq i:nth-child(3) { animation-delay: -0.5s; }
+      @keyframes eq { from { height: 3px; } to { height: 11px; } }
+
+      .hints {
+        display: flex;
+        align-items: center;
+        gap: 16px;
+        font-size: 10px;
+        letter-spacing: 0.14em;
+        color: rgba(236, 229, 211, 0.48);
+        text-shadow: 0 1px 10px rgba(0, 0, 0, 0.8);
+        white-space: nowrap;
+      }
+      .hints span { display: inline-flex; align-items: center; gap: 6px; }
+      .hints kbd {
+        font-family: var(--font-mono);
+        font-size: 9px;
+        padding: 2px 5px;
+        border-radius: 4px;
+        border: 1px solid rgba(235, 226, 204, 0.2);
+        background: rgba(6, 13, 11, 0.45);
+        color: rgba(242, 234, 216, 0.76);
+      }
+      .hints .dot { width: 3px; height: 3px; border-radius: 50%; background: rgba(236, 192, 132, 0.5); }
+
+      /* ---------- mode marker (left) ---------- */
+      .mode-marker {
+        position: absolute;
+        left: 42px;
+        bottom: 96px;
+        z-index: 11;
+        display: flex;
+        flex-direction: column;
+        gap: 7px;
+        pointer-events: none;
+        transition: opacity 0.5s ease, transform 0.6s ease;
+      }
+      .mode-kicker {
+        font-family: var(--font-mono);
+        font-size: 9px;
+        letter-spacing: 0.26em;
+        color: rgba(236, 192, 132, 0.82);
+        text-transform: uppercase;
+      }
+      .mode-title {
+        font-family: var(--font-display);
+        font-size: 30px;
+        line-height: 1;
+        letter-spacing: 0.16em;
+        color: #f6efe0;
+        text-shadow: 0 2px 26px rgba(0, 0, 0, 0.6);
+      }
+      .mode-desc {
+        margin-top: 4px;
+        max-width: 250px;
+        font-size: 10.5px;
+        line-height: 1.7;
+        letter-spacing: 0.09em;
+        color: rgba(236, 229, 211, 0.6);
+        text-shadow: 0 1px 12px rgba(0, 0, 0, 0.8);
+      }
+      .mode-marker .rule { width: 34px; height: 1px; background: rgba(236, 192, 132, 0.62); margin-bottom: 3px; }
+
+      /* ---------- underwater chrome tint ---------- */
+      #dive-badge {
+        position: absolute;
+        left: 50%;
+        top: 92px;
+        transform: translate(-50%, -10px);
+        z-index: 13;
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        padding: 8px 15px;
+        border-radius: 999px;
+        border: 1px solid rgba(120, 215, 196, 0.3);
+        background: rgba(4, 28, 32, 0.55);
+        backdrop-filter: blur(14px);
+        -webkit-backdrop-filter: blur(14px);
+        font-family: var(--font-mono);
+        font-size: 9.5px;
+        letter-spacing: 0.2em;
+        color: rgba(186, 244, 235, 0.9);
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.5s ease, transform 0.5s ease;
+      }
+      #dive-badge.show { opacity: 1; transform: translate(-50%, 0); }
+      #dive-badge i { width: 6px; height: 6px; border-radius: 50%; background: var(--teal); box-shadow: 0 0 12px rgba(120, 215, 196, 0.9); }
+
+      /* ---------- loader ---------- */
+      #loader {
+        position: absolute;
+        inset: 0;
+        z-index: 100;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 0;
+        background:
+          radial-gradient(ellipse 70% 55% at 50% 42%, rgba(32, 68, 52, 0.55), transparent 68%),
+          radial-gradient(ellipse 50% 40% at 72% 78%, rgba(112, 74, 36, 0.24), transparent 70%),
+          linear-gradient(160deg, #07110d 0%, #081511 48%, #050b09 100%);
+        transition: opacity 1.15s cubic-bezier(0.4, 0, 0.2, 1), visibility 1.15s;
+      }
+      #loader::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background-image: radial-gradient(rgba(255, 255, 255, 0.028) 1px, transparent 1px);
+        background-size: 3px 3px;
+        pointer-events: none;
+        opacity: 0.6;
+      }
+      #loader.done { opacity: 0; visibility: hidden; pointer-events: none; }
+      .loader-inner { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; text-align: center; padding: 24px; }
+      .loader-eyebrow {
+        font-family: var(--font-mono);
+        font-size: 9.5px;
+        letter-spacing: 0.36em;
+        color: rgba(236, 192, 132, 0.72);
+        text-transform: uppercase;
+        margin-bottom: 22px;
+      }
+      .loader-title {
+        margin: 0;
+        font-family: var(--font-display);
+        font-weight: 400;
+        font-size: clamp(42px, 6vw, 82px);
+        letter-spacing: 0.14em;
+        line-height: 1.05;
+        color: #f4eddf;
+      }
+      .loader-title em { font-style: italic; color: var(--amber); letter-spacing: 0.06em; }
+      .loader-cn {
+        margin-top: 16px;
+        font-family: var(--font-display);
+        font-size: 14px;
+        letter-spacing: 0.62em;
+        padding-left: 0.62em;
+        color: rgba(236, 229, 211, 0.58);
+      }
+      .loader-bar {
+        width: min(320px, 60vw);
+        height: 1px;
+        margin-top: 46px;
+        background: rgba(236, 229, 211, 0.14);
+        position: relative;
+        overflow: hidden;
+      }
+      .loader-bar i {
+        position: absolute;
+        left: 0; top: 0; bottom: 0;
+        width: 0%;
+        background: linear-gradient(90deg, rgba(236, 192, 132, 0.2), var(--amber));
+        box-shadow: 0 0 16px rgba(236, 192, 132, 0.7);
+        transition: width 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+      }
+      .loader-meta {
+        margin-top: 16px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        width: min(320px, 60vw);
+        font-family: var(--font-mono);
+        font-size: 9px;
+        letter-spacing: 0.18em;
+        color: rgba(236, 229, 211, 0.4);
+      }
+      .loader-meta b { font-weight: 500; color: rgba(236, 192, 132, 0.8); }
+
+      /* ---------- fatal ---------- */
+      #fatal {
+        position: absolute;
+        inset: 0;
+        z-index: 200;
+        display: none;
+        align-items: center;
+        justify-content: center;
+        background: #07100d;
+        padding: 32px;
+      }
+      #fatal.show { display: flex; }
+      #fatal .box {
+        max-width: 520px;
+        padding: 34px 36px;
+        border: 1px solid rgba(236, 192, 132, 0.28);
+        border-radius: 14px;
+        background: rgba(10, 20, 16, 0.9);
+        line-height: 1.8;
+      }
+      #fatal h2 { margin: 0 0 10px; font-family: var(--font-display); font-weight: 400; letter-spacing: 0.1em; color: var(--amber); }
+      #fatal p { margin: 0; font-size: 12.5px; color: rgba(236, 229, 211, 0.7); }
+      #fatal code { display: block; margin-top: 14px; padding: 12px; font-family: var(--font-mono); font-size: 10px; color: #ffb9a6; background: rgba(0, 0, 0, 0.4); border-radius: 8px; white-space: pre-wrap; user-select: text; }
+
+      /* ---------- hidden UI / cinema mode ---------- */
+      body.ui-hidden .hud,
+      body.ui-hidden #gui-panel,
+      body.ui-hidden .frame,
+      body.ui-hidden .mode-marker,
+      body.ui-hidden .top-actions .icon-btn,
+      body.ui-hidden #dive-badge:not(.show) { opacity: 0 !important; pointer-events: none !important; }
+      body.ui-hidden .hud.bottom { transform: translateY(14px); }
+      body.ui-hidden #scene { cursor: none; }
+      body.clean-ui .hud,
+      body.clean-ui #gui-panel,
+      body.clean-ui .frame,
+      body.clean-ui .mode-marker,
+      body.clean-ui #dive-badge { display: none !important; }
+
+      @media (max-width: 1100px) {
+        .mode-marker { display: none; }
+        .hints { display: none; }
+        .bottom { padding-bottom: 20px; }
+      }
+      @media (max-width: 860px) {
+        .topbar { padding: 18px 16px 28px; }
+        .frame { inset: 10px; }
+        .brand { gap: 10px; }
+        .brand-mark { width: 36px; height: 36px; }
+        .brand h1 { font-size: 17px; letter-spacing: 0.16em; }
+        .brand-sub { display: none; }
+        .status-pill, .perf { display: none; }
+        .icon-btn { padding: 0 10px; font-size: 9px; letter-spacing: 0.08em; gap: 5px; }
+        #gui-panel { top: 74px; right: 12px; width: min(286px, calc(100vw - 24px)); max-height: calc(100vh - 168px); }
+        .bottom { padding: 28px 10px 16px; gap: 8px; }
+        .dock { max-width: calc(100vw - 16px); overflow-x: auto; scrollbar-width: none; gap: 1px; }
+        .dock::-webkit-scrollbar { display: none; }
+        .preset-btn { padding: 0 11px; font-size: 11px; gap: 5px; height: 36px; }
+        .preset-btn svg { display: none; }
+        .hints { display: none; }
+      }
+      @media (max-width: 520px) {
+        .preset-btn { padding: 0 10px; font-size: 11px; letter-spacing: 0.08em; }
+        .preset-btn .idx { display: none; }
+        .dock-sep { display: none; }
+        .tour-btn { padding: 0 10px; }
+        .brand h1 { font-size: 15px; letter-spacing: 0.12em; }
+      }
+      @media (max-height: 700px) {
+        #gui-panel { top: 82px; max-height: calc(100vh - 170px); }
+        .mode-marker { bottom: 84px; }
+        .mode-desc { display: none; }
+        .bottom { padding-bottom: 18px; }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="scene" aria-label="Verdant Echo 实时森林河流 3D 场景"></canvas>
+      <div class="frame" aria-hidden="true"></div>
+
+      <header class="hud topbar">
+        <div class="brand">
+          <div class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="#ecc084" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 21V9" />
+              <path d="M12 14c-4.2 0-6.6-2.6-6.6-6.8 4.4-.4 6.6 1.8 6.6 6.8Z" />
+              <path d="M12 10.4c0-3.8 2-6 5.6-6.4.3 3.8-1.4 6-5.6 6.4Z" />
+              <path d="M8 21h8" />
+            </svg>
+          </div>
+          <div>
+            <h1>VERDANT <em>ECHO</em></h1>
+            <p class="brand-sub">雾杉河谷 <span class="sep"></span> Real-time WebGPU Film</p>
+          </div>
+        </div>
+
+        <div class="top-right">
+          <div class="top-actions">
+            <div class="status-pill"><i class="live-dot"></i><span id="status-text">WEBGPU · 初始化</span></div>
+            <button class="icon-btn" id="btn-panel" title="显示 / 隐藏参数面板 (G)">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M2 4h7M11 4h3M2 8h2M6 8h8M2 12h9M13 12h1"/><circle cx="10.5" cy="4" r="1.4"/><circle cx="5" cy="8" r="1.4"/><circle cx="12" cy="12" r="1.4"/></svg>
+              ATELIER
+            </button>
+            <button class="icon-btn" id="btn-cinema" title="沉浸模式 (H)">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2 5.5V2h3.5M14 5.5V2h-3.5M2 10.5V14h3.5M14 10.5V14h-3.5"/></svg>
+              CINEMA
+            </button>
+          </div>
+          <div class="perf" id="perf"><b id="perf-fps">-- FPS</b><i class="bar"></i><span id="perf-ms">-- ms</span><i class="bar"></i><span id="perf-gpu">WEBGPU</span><i class="bar"></i><span id="perf-tri">--</span></div>
+        </div>
+      </header>
+
+      <aside id="gui-panel" aria-label="视觉参数"></aside>
+
+      <div id="dive-badge"><i></i><span>UNDERWATER · 水下模式</span></div>
+
+      <div class="mode-marker hud" id="mode-marker">
+        <div class="rule"></div>
+        <div class="mode-kicker" id="mode-kicker">SHOT 01 · EYE LEVEL</div>
+        <div class="mode-title" id="mode-title">溯流</div>
+        <div class="mode-desc" id="mode-desc">贴近水面的低机位，晨光穿过冷杉林，在薄雾与溪面之间切出金色的光路。</div>
+      </div>
+
+      <footer class="bottom hud">
+        <nav class="dock" id="preset-dock" aria-label="机位">
+          <button class="preset-btn active" data-preset="hero">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 10.5c2-1.6 3.5-1.6 5.5 0s3.5 1.6 5.5 0 2.5-1.2 3 0"/><path d="M3.5 7.5 5 3l2 3.5M9 7.5 10.5 2l2 4.5"/></svg>
+            <span class="idx">01</span>溯流
+          </button>
+          <button class="preset-btn" data-preset="vista">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 12 6 4l3 4.5L11 5l3.5 7Z"/><path d="M1.5 12c2.2-1.2 4.5-1.2 6.5 0s4.5 1.2 6.5 0"/></svg>
+            <span class="idx">02</span>俯瞰
+          </button>
+          <button class="preset-btn" data-preset="bank">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 13V5.5c0-1.5 1.2-2.8 2.8-2.8 1.4 0 2.4 1 2.4 2.3 0 2.8-2.6 4.6-5.2 8Z"/><path d="M9 13c2.5-1.2 4-1.2 5 0M1.5 13h13"/></svg>
+            <span class="idx">03</span>河湾
+          </button>
+          <button class="preset-btn" data-preset="underwater">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 8c2.2-1.8 4.4-1.8 6.5 0s4.3 1.8 6.5 0"/><path d="M1.5 11.5c2.2-1.4 4.4-1.4 6.5 0s4.3 1.4 6.5 0"/><circle cx="5.2" cy="4.3" r="1.2"/><circle cx="9.6" cy="3.2" r="0.7"/></svg>
+            <span class="idx">04</span>深潜
+          </button>
+          <button class="preset-btn" data-preset="canopy">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M8 14V8"/><path d="M8 9.5c-2.6 0-4-1.4-4-3.7C6.6 5.6 8 6.9 8 9.5ZM8 7.8c0-2.3 1.2-3.8 3.6-4.2.2 2.4-.9 3.8-3.6 4.2Z"/><path d="M3 14h10"/></svg>
+            <span class="idx">05</span>林冠
+          </button>
+          <span class="dock-sep"></span>
+          <button class="preset-btn tour-btn" id="btn-tour" title="自动巡游机位 (空格)">
+            <span class="eq" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span id="tour-label">巡游</span>
+          </button>
+        </nav>
+        <div class="hints">
+          <span><kbd>拖拽</kbd> 环视</span><span class="dot"></span>
+          <span><kbd>滚轮</kbd> 推拉</span><span class="dot"></span>
+          <span><kbd>右键</kbd> 平移</span><span class="dot"></span>
+          <span><kbd>1-5</kbd> 机位</span><span class="dot"></span>
+          <span><kbd>U</kbd> 潜入水下</span><span class="dot"></span>
+          <span><kbd>H</kbd> 沉浸</span>
+        </div>
+      </footer>
+
+      <div id="loader">
+        <div class="loader-inner">
+          <div class="loader-eyebrow">A Real-time Cinematic Study · Three.js WebGPU / TSL</div>
+          <h2 class="loader-title">VERDANT <em>ECHO</em></h2>
+          <div class="loader-cn">雾杉河谷</div>
+          <div class="loader-bar"><i id="loader-fill"></i></div>
+          <div class="loader-meta"><span id="loader-step">唤醒森林</span><b id="loader-pct">0%</b></div>
+        </div>
+      </div>
+
+      <div id="fatal">
+        <div class="box">
+          <h2>无法启动 WebGPU 渲染器</h2>
+          <p>请使用支持 WebGPU 的 Chrome / Edge 新版本，并确保硬件加速已开启。若设备仅支持 WebGL2，可尝试在地址栏追加 <code>?webgl=1</code> 强制回退。</p>
+          <code id="fatal-msg"></code>
+        </div>
+      </div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,10 @@
+* text=auto eol=lf
+
+# single-file build artefact: keep it tracked, hide its giant diff
+dist/index.html linguist-generated=true -diff
+
+# binary media
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
